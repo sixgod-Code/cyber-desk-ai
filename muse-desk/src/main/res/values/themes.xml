@@ -1,0 +1,11 @@
+<resources>
+    <style name="Theme.DeskBlack" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:colorBackground">#000000</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="colorPrimary">#A78BFA</item>
+        <item name="colorSecondary">#34D399</item>
+    </style>
+</resources>
