@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import com.sixgod.cyberui.CyberEyesView
 import com.sixgod.cyberui.DeskKioskHelper
 import com.sixgod.cyberui.DuplexAudioEngine
+import com.sixgod.cyberui.EmotionDetector
 import com.sixgod.cyberui.EyeState
 import com.sixgod.cyberui.EyeTheme
 import kotlinx.coroutines.CoroutineScope
@@ -298,6 +299,7 @@ class MainActivity : AppCompatActivity() {
                     transcriptBuf.setLength(0)
                     eyesView.setAudioLevel(0f)
                     eyesView.setEyeState(EyeState.LISTENING)
+                    eyesView.triggerTransientReaction(EyeState.SURPRISED, 450L)
                 }
             }
 
@@ -329,6 +331,9 @@ class MainActivity : AppCompatActivity() {
                     if (!sessionActive) return@launch
                     if (transcriptBuf.length > 80) transcriptBuf.setLength(0)
                     transcriptBuf.append(delta)
+                    EmotionDetector.detectReaction(delta)?.let { reaction ->
+                        eyesView.triggerTransientReaction(reaction, 1500L)
+                    }
                     eyesView.setStatusText(transcriptBuf.toString())
                 }
             }
@@ -460,8 +465,10 @@ class MainActivity : AppCompatActivity() {
             text = "待机时自动降低亮度省电"
             isChecked = config.dimWhenIdle
         }
+        val demoBtn = Button(this).apply { text = "轮播预览全部 14 种表情" }
         layout.addView(subCheck)
         layout.addView(dimCheck)
+        layout.addView(demoBtn)
 
         val scroll = ScrollView(this).apply { addView(layout) }
         val dialog = AlertDialog.Builder(this)
@@ -478,6 +485,11 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("取消", null)
             .create()
+
+        demoBtn.setOnClickListener {
+            dialog.dismiss()
+            eyesView.startExpressionDemo()
+        }
 
         pairBtn.setOnClickListener {
             config.sdkToken = sdkInput.text.toString()

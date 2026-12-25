@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
 import android.widget.ArrayAdapter
+import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -25,6 +26,7 @@ import androidx.core.content.ContextCompat
 import com.sixgod.cyberui.CyberEyesView
 import com.sixgod.cyberui.DeskKioskHelper
 import com.sixgod.cyberui.DuplexAudioEngine
+import com.sixgod.cyberui.EmotionDetector
 import com.sixgod.cyberui.EyeState
 import com.sixgod.cyberui.EyeTheme
 import kotlinx.coroutines.CoroutineScope
@@ -148,12 +150,13 @@ class MainActivity : AppCompatActivity() {
                 startVoiceSession()
             }
         } else if (aiSpeaking) {
-            // Instant manual barge-in
+            // Instant manual barge-in with brief surprised glance
             audioEngine?.flushPlayback()
             aiSpeaking = false
             lastActivityMs = SystemClock.elapsedRealtime()
             eyesView.setAudioLevel(0f)
             eyesView.setEyeState(EyeState.LISTENING)
+            eyesView.triggerTransientReaction(EyeState.SURPRISED, 420L)
             eyesView.setStatusText("已打断，请说...")
         } else {
             lastActivityMs = SystemClock.elapsedRealtime()
@@ -226,6 +229,7 @@ class MainActivity : AppCompatActivity() {
                     transcriptBuf.setLength(0)
                     eyesView.setAudioLevel(0f)
                     eyesView.setEyeState(EyeState.LISTENING)
+                    eyesView.triggerTransientReaction(EyeState.SURPRISED, 450L)
                     if (config.showSubtitles) eyesView.setStatusText("已打断，正在听...")
                 }
             }
@@ -251,6 +255,9 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         if (transcriptBuf.length > 80) transcriptBuf.setLength(0)
                         transcriptBuf.append(text)
+                        EmotionDetector.detectReaction(text)?.let { reaction ->
+                            eyesView.triggerTransientReaction(reaction, 1500L)
+                        }
                         eyesView.setStatusText(transcriptBuf.toString())
                     }
                 }
@@ -396,6 +403,9 @@ class MainActivity : AppCompatActivity() {
         layout.addView(dimCheck)
         layout.addView(searchCheck)
 
+        val demoBtn = Button(this).apply { text = "轮播预览全部 14 种表情" }
+        layout.addView(demoBtn)
+
         val scroll = ScrollView(this).apply { addView(layout) }
         val builder = AlertDialog.Builder(this)
             .setTitle("Gemini Desk 设置")
@@ -418,7 +428,12 @@ class MainActivity : AppCompatActivity() {
         if (sessionActive) {
             builder.setNeutralButton("结束对话") { _, _ -> stopVoiceSession("已返回待机") }
         }
-        builder.show()
+        val dlg = builder.create()
+        demoBtn.setOnClickListener {
+            dlg.dismiss()
+            eyesView.startExpressionDemo()
+        }
+        dlg.show()
     }
 
     override fun onDestroy() {
