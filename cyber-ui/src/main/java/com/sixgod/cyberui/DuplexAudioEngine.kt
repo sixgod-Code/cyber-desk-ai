@@ -8,6 +8,7 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.NoiseSuppressor
 import android.os.SystemClock
 import android.util.Log
@@ -16,10 +17,12 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.sqrt
+import kotlin.math.tanh
 
 class DuplexAudioEngine(
     val inputSampleRate: Int = 16000,
-    val outputSampleRate: Int = 24000
+    val outputSampleRate: Int = 24000,
+    @Volatile var outputGain: Float = 1.8f
 ) {
     private val tag = "DuplexAudioEngine"
 
@@ -38,7 +41,15 @@ class DuplexAudioEngine(
 
     private val trackLock = Any()
     private var audioTrack: AudioTrack? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
     private val playbackQueue = LinkedBlockingQueue<Pair<Long, ByteArray>>(512)
+
+    fun updateOutputGain(gain: Float) {
+        outputGain = gain.coerceIn(0.5f, 3.5f)
+        synchronized(trackLock) {
+            applyLoudnessBoost(loudnessEnhancer, outputGain)
+        }
+    }
 
     @SuppressLint("MissingPermission")
     fun startCapture(onPcmChunk: (ByteArray, Float) -> Unit) {
@@ -123,10 +134,11 @@ class DuplexAudioEngine(
         val bufSize = maxOf(minBuf * 2, outputSampleRate * 2 / 5) // >= 200ms buffer
 
         try {
+            // Use USAGE_MEDIA to engage full-power bottom loudspeaker amplifier instead of capped earpiece/call amp
             val track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
                 )
@@ -141,8 +153,18 @@ class DuplexAudioEngine(
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
 
+            track.setVolume(AudioTrack.getMaxVolume())
+
             synchronized(trackLock) {
                 audioTrack = track
+                try {
+                    loudnessEnhancer = LoudnessEnhancer(track.audioSessionId).also { le ->
+                        applyLoudnessBoost(le, outputGain)
+                        le.enabled = true
+                    }
+                } catch (e: Throwable) {
+                    Log.w(tag, "LoudnessEnhancer unavailable", e)
+                }
                 track.play()
             }
 
@@ -160,13 +182,13 @@ class DuplexAudioEngine(
                         continue
                     }
                     if (item.first != playbackGen.get()) continue
-                    val pcm = item.second
+                    val boosted = applySoftLimitedGain(item.second, outputGain)
                     lastPlayedMs.set(SystemClock.elapsedRealtime())
-                    onOutputRms(computeRms(pcm))
+                    onOutputRms(computeRms(boosted))
                     synchronized(trackLock) {
                         val t = audioTrack
                         if (t != null && playing.get() && item.first == playbackGen.get()) {
-                            t.write(pcm, 0, pcm.size)
+                            t.write(boosted, 0, boosted.size)
                         }
                     }
                 }
@@ -228,6 +250,35 @@ class DuplexAudioEngine(
         releaseTrack()
     }
 
+    private fun applyLoudnessBoost(le: LoudnessEnhancer?, gain: Float) {
+        le ?: return
+        // Map gain 1.0..3.0 -> 0..1600 mB (0..+16 dB) hardware loudness boost with native limiter
+        val targetMb = ((gain - 1.0f) * 800f).toInt().coerceIn(0, 1600)
+        try {
+            le.setTargetGain(targetMb)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun applySoftLimitedGain(pcm16Le: ByteArray, gain: Float): ByteArray {
+        if (gain in 0.98f..1.02f) return pcm16Le
+        val out = ByteArray(pcm16Le.size)
+        var i = 0
+        while (i + 1 < pcm16Le.size) {
+            val lo = pcm16Le[i].toInt() and 0xFF
+            val hi = pcm16Le[i + 1].toInt()
+            val sample = (hi shl 8) or lo
+            val scaled = (sample / 32768.0) * gain
+            // Smooth tanh soft-limiter prevents harsh digital clipping at high gain
+            val limited = if (scaled > 0.85 || scaled < -0.85) tanh(scaled) else scaled
+            val outSample = (limited * 32767.0).toInt().coerceIn(-32768, 32767)
+            out[i] = (outSample and 0xFF).toByte()
+            out[i + 1] = ((outSample shr 8) and 0xFF).toByte()
+            i += 2
+        }
+        return out
+    }
+
     private fun attachAudioEffects(sessionId: Int) {
         try {
             if (AcousticEchoCanceler.isAvailable()) {
@@ -260,6 +311,8 @@ class DuplexAudioEngine(
 
     private fun releaseTrack() {
         synchronized(trackLock) {
+            try { loudnessEnhancer?.release() } catch (_: Throwable) {}
+            loudnessEnhancer = null
             try {
                 audioTrack?.stop()
                 audioTrack?.release()

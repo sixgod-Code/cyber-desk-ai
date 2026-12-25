@@ -39,4 +39,8 @@ class GeminiConfig(context: Context) {
     var enableGoogleSearch: Boolean
         get() = prefs.getBoolean("enable_google_search", true)
         set(value) = prefs.edit().putBoolean("enable_google_search", value).apply()
+
+    var volumeBoostPercent: Int
+        get() = prefs.getInt("volume_boost_percent", 180).coerceIn(100, 300)
+        set(value) = prefs.edit().putInt("volume_boost_percent", value.coerceIn(100, 300)).apply()
 }

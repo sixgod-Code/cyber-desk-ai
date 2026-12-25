@@ -67,7 +67,7 @@ class MainActivity : AppCompatActivity() {
         config = GeminiConfig(this)
         handleConfigIntent(intent)
 
-        volumeControlStream = AudioManager.STREAM_VOICE_CALL
+        volumeControlStream = AudioManager.STREAM_MUSIC
         DeskKioskHelper.applyImmersiveKiosk(this)
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -179,7 +179,11 @@ class MainActivity : AppCompatActivity() {
         eyesView.setEyeState(EyeState.WAKING)
         eyesView.setStatusText("正在连接 Gemini Live...")
 
-        val engine = DuplexAudioEngine(inputSampleRate = 16000, outputSampleRate = 24000)
+        val engine = DuplexAudioEngine(
+            inputSampleRate = 16000,
+            outputSampleRate = 24000,
+            outputGain = config.volumeBoostPercent / 100f
+        )
         audioEngine = engine
         engine.startPlayback { outRms ->
             eyesView.setAudioLevel(outRms)
@@ -355,6 +359,20 @@ class MainActivity : AppCompatActivity() {
         }
         layout.addView(timeoutBar)
 
+        val boostLabel = addLabel("外放音量增益：${config.volumeBoostPercent}%（含响度增强）")
+        val boostBar = SeekBar(this).apply {
+            max = 200
+            progress = (config.volumeBoostPercent - 100).coerceIn(0, 200)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    boostLabel.text = "外放音量增益：${p + 100}%（含响度增强）"
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        layout.addView(boostBar)
+
         addLabel("人设提示词 (System Prompt)")
         val promptInput = EditText(this).apply {
             setText(config.systemPrompt)
@@ -387,6 +405,8 @@ class MainActivity : AppCompatActivity() {
                 config.model = modelInput.text.toString()
                 config.voice = voices[voiceSpinner.selectedItemPosition]
                 config.silenceTimeoutSec = timeoutBar.progress + 10
+                config.volumeBoostPercent = boostBar.progress + 100
+                audioEngine?.updateOutputGain(config.volumeBoostPercent / 100f)
                 config.systemPrompt = promptInput.text.toString()
                 config.showSubtitles = subCheck.isChecked
                 config.dimWhenIdle = dimCheck.isChecked

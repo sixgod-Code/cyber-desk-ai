@@ -85,6 +85,10 @@ class MuseConfig(context: Context) {
         get() = prefs.getBoolean("dim_when_idle", false)
         set(value) = prefs.edit().putBoolean("dim_when_idle", value).apply()
 
+    var volumeBoostPercent: Int
+        get() = prefs.getInt("volume_boost_percent", 180).coerceIn(100, 300)
+        set(value) = prefs.edit().putInt("volume_boost_percent", value.coerceIn(100, 300)).apply()
+
     val isPaired: Boolean
         get() = accessToken.isNotBlank() && refreshToken.isNotBlank()
 

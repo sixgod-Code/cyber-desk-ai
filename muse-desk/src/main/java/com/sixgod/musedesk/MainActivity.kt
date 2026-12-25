@@ -80,7 +80,7 @@ class MainActivity : AppCompatActivity() {
         bleServer = MuseBlePairingServer(this, config, apiClient)
         handleConfigIntent(intent)
 
-        volumeControlStream = AudioManager.STREAM_VOICE_CALL
+        volumeControlStream = AudioManager.STREAM_MUSIC
         DeskKioskHelper.applyImmersiveKiosk(this)
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -251,7 +251,11 @@ class MainActivity : AppCompatActivity() {
         eyesView.setEyeState(EyeState.WAKING)
         eyesView.setStatusText("正在连接 Muse 云端...")
 
-        val engine = DuplexAudioEngine(inputSampleRate = 24000, outputSampleRate = 24000)
+        val engine = DuplexAudioEngine(
+            inputSampleRate = 24000,
+            outputSampleRate = 24000,
+            outputGain = config.volumeBoostPercent / 100f
+        )
         audioEngine = engine
         engine.startPlayback { outRms -> eyesView.setAudioLevel(outRms) }
 
@@ -434,6 +438,20 @@ class MainActivity : AppCompatActivity() {
         }
         layout.addView(timeoutBar)
 
+        val boostLabel = addLabel("外放音量增益：${config.volumeBoostPercent}%（含响度增强）")
+        val boostBar = SeekBar(this).apply {
+            max = 200
+            progress = (config.volumeBoostPercent - 100).coerceIn(0, 200)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    boostLabel.text = "外放音量增益：${p + 100}%（含响度增强）"
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        layout.addView(boostBar)
+
         val subCheck = CheckBox(this).apply {
             text = "显示底部简洁字幕"
             isChecked = config.showSubtitles
@@ -452,6 +470,8 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("保存") { _, _ ->
                 config.sdkToken = sdkInput.text.toString()
                 config.silenceTimeoutSec = timeoutBar.progress + 10
+                config.volumeBoostPercent = boostBar.progress + 100
+                audioEngine?.updateOutputGain(config.volumeBoostPercent / 100f)
                 config.showSubtitles = subCheck.isChecked
                 config.dimWhenIdle = dimCheck.isChecked
                 if (!sessionActive && !pairingActive) updateIdleVisual()
