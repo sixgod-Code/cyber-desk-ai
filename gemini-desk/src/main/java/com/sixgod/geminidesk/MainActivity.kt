@@ -41,6 +41,8 @@ import kotlinx.coroutines.launch
 class MainActivity : AppCompatActivity() {
 
     private lateinit var config: GeminiConfig
+    private lateinit var memoryStore: AgentMemoryStore
+    private lateinit var toolRunner: AgentToolRunner
     private lateinit var eyesView: CyberEyesView
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -50,8 +52,11 @@ class MainActivity : AppCompatActivity() {
 
     @Volatile private var sessionActive = false
     @Volatile private var aiSpeaking = false
+    @Volatile private var toolBusy = false
     @Volatile private var lastActivityMs = 0L
-    private val transcriptBuf = StringBuilder()
+
+    private val userTurnBuf = StringBuilder()
+    private val modelTurnBuf = StringBuilder()
 
     private val micPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -67,6 +72,8 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         config = GeminiConfig(this)
+        memoryStore = AgentMemoryStore(this)
+        toolRunner = AgentToolRunner(config, memoryStore)
         handleConfigIntent(intent)
 
         volumeControlStream = AudioManager.STREAM_MUSIC
@@ -123,6 +130,8 @@ class MainActivity : AppCompatActivity() {
         intent.getStringExtra("api_key")?.takeIf { it.isNotBlank() }?.let { config.apiKey = it }
         intent.getStringExtra("model")?.takeIf { it.isNotBlank() }?.let { config.model = it }
         intent.getStringExtra("voice")?.takeIf { it.isNotBlank() }?.let { config.voice = it }
+        intent.getStringExtra("thinking_level")?.takeIf { it.isNotBlank() }?.let { config.thinkingLevel = it }
+        intent.getStringExtra("deep_brain_model")?.takeIf { it.isNotBlank() }?.let { config.deepBrainModel = it }
     }
 
     private fun updateIdleVisual() {
@@ -130,9 +139,13 @@ class MainActivity : AppCompatActivity() {
         eyesView.setAudioLevel(0f)
         eyesView.setMicLevel(0f)
         DeskKioskHelper.setDimMode(this, config.dimWhenIdle)
+        val memCount = memoryStore.memoryCount()
         eyesView.setStatusText(
-            if (config.apiKey.isBlank()) "长按或点右上角 ⚙ 填入 Gemini API Key"
-            else "点击屏幕唤醒 Gemini"
+            if (config.apiKey.isBlank()) {
+                "长按或点右上角 ⚙ 填入 Gemini API Key"
+            } else {
+                "点击屏幕唤醒 Gemini 智能体 · 思考:${config.thinkingLevel} · 记忆:${memCount}条"
+            }
         )
     }
 
@@ -150,7 +163,6 @@ class MainActivity : AppCompatActivity() {
                 startVoiceSession()
             }
         } else if (aiSpeaking) {
-            // Instant manual barge-in with brief surprised glance
             audioEngine?.flushPlayback()
             aiSpeaking = false
             lastActivityMs = SystemClock.elapsedRealtime()
@@ -172,15 +184,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun flushTurnsToMemory() {
+        val u = userTurnBuf.toString().trim()
+        val m = modelTurnBuf.toString().trim()
+        if (u.isNotEmpty()) memoryStore.recordRecentTurn("用户", u)
+        if (m.isNotEmpty()) memoryStore.recordRecentTurn("智能体", m)
+        userTurnBuf.setLength(0)
+        modelTurnBuf.setLength(0)
+    }
+
     private fun startVoiceSession() {
         stopVoiceSession(null)
         sessionActive = true
         aiSpeaking = false
-        transcriptBuf.setLength(0)
+        toolBusy = false
+        userTurnBuf.setLength(0)
+        modelTurnBuf.setLength(0)
         lastActivityMs = SystemClock.elapsedRealtime()
         DeskKioskHelper.setDimMode(this, false)
         eyesView.setEyeState(EyeState.WAKING)
-        eyesView.setStatusText("正在连接 Gemini Live...")
+        eyesView.setStatusText("正在唤醒双脑智能体 (${config.thinkingLevel})...")
 
         val engine = DuplexAudioEngine(
             inputSampleRate = 16000,
@@ -192,13 +215,13 @@ class MainActivity : AppCompatActivity() {
             eyesView.setAudioLevel(outRms)
         }
 
-        val client = GeminiLiveClient(config, object : GeminiLiveClient.Listener {
+        val client = GeminiLiveClient(config, memoryStore, toolRunner, object : GeminiLiveClient.Listener {
             override fun onSetupComplete() {
                 uiScope.launch {
                     if (!sessionActive) return@launch
                     lastActivityMs = SystemClock.elapsedRealtime()
                     eyesView.setEyeState(EyeState.LISTENING)
-                    eyesView.setStatusText("请说话 · 静音 ${config.silenceTimeoutSec}s 自动休眠")
+                    eyesView.setStatusText("双脑就绪 · 深度思考:${config.thinkingLevel} · 静音 ${config.silenceTimeoutSec}s 休眠")
                     engine.startCapture { pcm16k, micRms ->
                         eyesView.setMicLevel(micRms)
                         if (micRms > 0.08f) {
@@ -226,7 +249,7 @@ class MainActivity : AppCompatActivity() {
                 lastActivityMs = SystemClock.elapsedRealtime()
                 uiScope.launch {
                     if (!sessionActive) return@launch
-                    transcriptBuf.setLength(0)
+                    flushTurnsToMemory()
                     eyesView.setAudioLevel(0f)
                     eyesView.setEyeState(EyeState.LISTENING)
                     eyesView.triggerTransientReaction(EyeState.SURPRISED, 450L)
@@ -239,26 +262,46 @@ class MainActivity : AppCompatActivity() {
                 lastActivityMs = SystemClock.elapsedRealtime()
                 uiScope.launch {
                     if (!sessionActive) return@launch
-                    eyesView.setEyeState(EyeState.LISTENING)
+                    flushTurnsToMemory()
+                    if (!toolBusy) eyesView.setEyeState(EyeState.LISTENING)
+                }
+            }
+
+            override fun onToolStatus(toolName: String, running: Boolean, summary: String) {
+                toolBusy = running
+                lastActivityMs = SystemClock.elapsedRealtime()
+                uiScope.launch {
+                    if (!sessionActive) return@launch
+                    if (running) {
+                        eyesView.setEyeState(EyeState.THINKING)
+                        if (config.showSubtitles) eyesView.setStatusText("🧠 $summary")
+                    } else {
+                        if (toolName == "save_memory") {
+                            eyesView.triggerTransientReaction(EyeState.HAPPY, 1200L)
+                        }
+                        if (!aiSpeaking) eyesView.setEyeState(EyeState.THINKING)
+                        if (config.showSubtitles && summary.isNotBlank()) {
+                            eyesView.setStatusText("✓ $summary")
+                        }
+                    }
                 }
             }
 
             override fun onTranscript(isUser: Boolean, text: String) {
                 lastActivityMs = SystemClock.elapsedRealtime()
-                if (!config.showSubtitles) return
                 uiScope.launch {
                     if (!sessionActive) return@launch
                     if (isUser) {
-                        transcriptBuf.setLength(0)
-                        eyesView.setEyeState(EyeState.THINKING)
-                        eyesView.setStatusText("你: $text")
+                        if (modelTurnBuf.isNotEmpty()) flushTurnsToMemory()
+                        userTurnBuf.append(text)
+                        if (!aiSpeaking) eyesView.setEyeState(EyeState.THINKING)
+                        if (config.showSubtitles) eyesView.setStatusText("你: ${userTurnBuf.toString().takeLast(52)}")
                     } else {
-                        if (transcriptBuf.length > 80) transcriptBuf.setLength(0)
-                        transcriptBuf.append(text)
+                        modelTurnBuf.append(text)
                         EmotionDetector.detectReaction(text)?.let { reaction ->
                             eyesView.triggerTransientReaction(reaction, 1500L)
                         }
-                        eyesView.setStatusText(transcriptBuf.toString())
+                        if (config.showSubtitles) eyesView.setStatusText(modelTurnBuf.toString().takeLast(54))
                     }
                 }
             }
@@ -288,8 +331,7 @@ class MainActivity : AppCompatActivity() {
         watchdogJob = uiScope.launch {
             while (isActive && sessionActive) {
                 delay(1000L)
-                val playing = audioEngine?.isPlayingAudio() == true
-                if (playing) {
+                if (audioEngine?.isPlayingAudio() == true || toolBusy) {
                     lastActivityMs = SystemClock.elapsedRealtime()
                     continue
                 }
@@ -303,8 +345,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopVoiceSession(notice: String?) {
+        flushTurnsToMemory()
         sessionActive = false
         aiSpeaking = false
+        toolBusy = false
         watchdogJob?.cancel()
         watchdogJob = null
         liveClient?.close()
@@ -319,6 +363,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSettingsDialog() {
         val voices = arrayOf("Fola", "Kore", "Puck", "Aoede", "Charon", "Fenrir", "Sulafat")
+        val thinkingLevels = arrayOf("MEDIUM", "HIGH", "LOW", "MINIMAL")
+        val deepModels = arrayOf("gemini-helium", "gemini-3.5-flash-lite", "gemini-4-neon", "gemini-4-carbon")
+
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 32, 48, 16)
@@ -335,12 +382,28 @@ class MainActivity : AppCompatActivity() {
         addLabel("Gemini API Key (Google AI Studio)")
         val keyInput = EditText(this).apply {
             setText(config.apiKey)
-            hint = "粘贴 AIza... 或 AQ... Key"
+            hint = "粘贴 API Key"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         layout.addView(keyInput)
 
-        addLabel("模型 (默认 gemini-live-1)")
+        addLabel("语音思考深度 (推荐 MEDIUM / HIGH)")
+        val thinkSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, thinkingLevels)
+            val idx = thinkingLevels.indexOf(config.thinkingLevel)
+            if (idx >= 0) setSelection(idx)
+        }
+        layout.addView(thinkSpinner)
+
+        addLabel("外挂深脑推理模型 (ask_deep_brain)")
+        val deepSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, deepModels)
+            val idx = deepModels.indexOf(config.deepBrainModel)
+            if (idx >= 0) setSelection(idx)
+        }
+        layout.addView(deepSpinner)
+
+        addLabel("语音模型 (默认 gemini-live-1)")
         val modelInput = EditText(this).apply { setText(config.model) }
         layout.addView(modelInput)
 
@@ -387,8 +450,22 @@ class MainActivity : AppCompatActivity() {
         }
         layout.addView(promptInput)
 
+        addLabel("可选：HomeLab / n8n Webhook URL（留空不启用）")
+        val hookUrlInput = EditText(this).apply {
+            setText(config.homelabWebhookUrl)
+            hint = "http://192.168.x.x:port/webhook"
+        }
+        layout.addView(hookUrlInput)
+
+        addLabel("可选：Webhook Bearer Token")
+        val hookTokInput = EditText(this).apply {
+            setText(config.homelabWebhookToken)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        layout.addView(hookTokInput)
+
         val subCheck = CheckBox(this).apply {
-            text = "显示底部简洁字幕"
+            text = "显示底部简洁字幕与工具状态"
             isChecked = config.showSubtitles
         }
         val dimCheck = CheckBox(this).apply {
@@ -396,28 +473,34 @@ class MainActivity : AppCompatActivity() {
             isChecked = config.dimWhenIdle
         }
         val searchCheck = CheckBox(this).apply {
-            text = "启用 Google 实时联网搜索工具"
+            text = "启用 Google 实时联网搜索"
             isChecked = config.enableGoogleSearch
         }
         layout.addView(subCheck)
         layout.addView(dimCheck)
         layout.addView(searchCheck)
 
+        val memBtn = Button(this).apply { text = "查看 / 管理长期记忆（当前 ${memoryStore.memoryCount()} 条）" }
         val demoBtn = Button(this).apply { text = "轮播预览全部 14 种表情" }
+        layout.addView(memBtn)
         layout.addView(demoBtn)
 
         val scroll = ScrollView(this).apply { addView(layout) }
         val builder = AlertDialog.Builder(this)
-            .setTitle("Gemini Desk 设置")
+            .setTitle("Gemini Desk 双脑智能体设置")
             .setView(scroll)
             .setPositiveButton("保存") { _, _ ->
                 config.apiKey = keyInput.text.toString()
+                config.thinkingLevel = thinkingLevels[thinkSpinner.selectedItemPosition]
+                config.deepBrainModel = deepModels[deepSpinner.selectedItemPosition]
                 config.model = modelInput.text.toString()
                 config.voice = voices[voiceSpinner.selectedItemPosition]
                 config.silenceTimeoutSec = timeoutBar.progress + 10
                 config.volumeBoostPercent = boostBar.progress + 100
                 audioEngine?.updateOutputGain(config.volumeBoostPercent / 100f)
                 config.systemPrompt = promptInput.text.toString()
+                config.homelabWebhookUrl = hookUrlInput.text.toString()
+                config.homelabWebhookToken = hookTokInput.text.toString()
                 config.showSubtitles = subCheck.isChecked
                 config.dimWhenIdle = dimCheck.isChecked
                 config.enableGoogleSearch = searchCheck.isChecked
@@ -429,11 +512,28 @@ class MainActivity : AppCompatActivity() {
             builder.setNeutralButton("结束对话") { _, _ -> stopVoiceSession("已返回待机") }
         }
         val dlg = builder.create()
+        memBtn.setOnClickListener {
+            dlg.dismiss()
+            showMemoryDialog()
+        }
         demoBtn.setOnClickListener {
             dlg.dismiss()
             eyesView.startExpressionDemo()
         }
         dlg.show()
+    }
+
+    private fun showMemoryDialog() {
+        val text = memoryStore.listMemories()
+        AlertDialog.Builder(this)
+            .setTitle("跨会话长期记忆 (${memoryStore.memoryCount()} 条)")
+            .setMessage(text)
+            .setPositiveButton("关闭", null)
+            .setNeutralButton("清空全部记忆") { _, _ ->
+                memoryStore.clearAll()
+                if (!sessionActive) updateIdleVisual()
+            }
+            .show()
     }
 
     override fun onDestroy() {
