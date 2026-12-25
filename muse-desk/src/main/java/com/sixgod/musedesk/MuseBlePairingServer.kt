@@ -363,6 +363,9 @@ class MuseBlePairingServer(
 
     private fun sendStatus(status: String) {
         val obj = JSONObject().put("type", "status").put("status", status)
+        if (status == "pairing_confirmed" && config.sdkToken.isNotBlank()) {
+            obj.put("sdk_token", config.sdkToken)
+        }
         val hasKeys = synchronized(sessionLock) { txKey != null }
         val plainOnly = status in setOf(
             "error_encryption_required",
