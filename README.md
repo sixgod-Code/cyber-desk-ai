@@ -1,75 +1,189 @@
-# Cyber Desk AI — Gemini Desk & Muse Desk
+# Cyber Desk AI — 把闲置旧手机变成 7×24 赛博发光大眼睛 AI 桌面机器人
 
-> Turn any spare Android phone (especially an IPS LCD phone with bypass charging) into a **7×24 Vector/EMO-style glowing cyber-eyes AI desk companion** — zero extra ESP32 hardware required.
-
-Two standalone, lightweight Kotlin Android apps sharing a common 60fps glowing-eyes UI & duplex audio library (`:cyber-ui`):
-
-| App | Package | AI Engine & Wire Protocol | Theme |
-| :--- | :--- | :--- | :--- |
-| **Gemini Desk** | `com.sixgod.geminidesk` | Google `BidiGenerateContent` WebSocket (`v1beta`, `gemini-live-1`), 16 kHz mic → 24 kHz audio, built-in Google Search & live transcription | Cyber Cyan (`#00E5FF`) |
-| **Muse Desk** | `com.sixgod.musedesk` | Full Kotlin port of Meta's open-source [`meta/muse-gadget-sdk`](https://github.com/meta/muse-gadget-sdk): Android BLE Peripheral GATT Server (Protocol v5 Community Mode, P-256 ECDH + HKDF-SHA256 + AES-256-GCM) + `api.muse.ai` REST + `Noise_XX_25519_AESGCM_SHA256` WebSocket + 24 kHz NDJSON voice | Cyber Violet-Mint (`#A78BFA` / `#34D399`) |
+把抽屉里吃灰的旧安卓手机（Android 8.0 及以上，特别推荐 IPS LCD 屏手机）秒变成 **Vector / EMO 风格 7×24 小时发光赛博大眼睛 AI 桌面语音伴侣** —— **不用买 ESP32 / 树莓派硬件、不用焊电路、不用写代码**，直接装一个 APK 摆在桌面上就能随时语音聊天、深度思考、记待办！
 
 ---
 
-## Highlights
+## 一、先选哪一个 App？（新手必看）
 
-- **Vector / EMO Minimalist Cyber Eyes (`:cyber-ui`)**: Pure `#000000` background, hardware-accelerated layered neon glow, organic random blinking & micro-saccades, 8 expressive states (`IDLE`, `WAKING`, `LISTENING`, `THINKING`, `SPEAKING`, `HAPPY`, `PAIRING`, `ERROR`), plus a 7-bar audio-RMS voice equalizer.
-- **Full-Duplex Speakerphone Audio (`DuplexAudioEngine`)**: `VOICE_COMMUNICATION` capture with hardware `AcousticEchoCanceler` + `NoiseSuppressor` + `AutomaticGainControl`, instant `AudioTrack` flush for real-time voice/tap barge-in.
-- **Smart Quota Protection**: Tap screen to wake, interrupt anytime by speaking or tapping, and automatic silence timeout (configurable 10–120s, default 25s) that cleanly closes the live stream and glides back to idle blinking.
-- **7×24 Desk Kiosk Friendly**: Forced immersive landscape, `FLAG_KEEP_SCREEN_ON`, optional idle brightness dimming, zero hardcoded secrets.
+本仓库包含两个独立的轻量级安卓 App，共享同一套 60fps 赛博发光大眼睛 UI 与全双工语音引擎（`:cyber-ui`）：
 
----
-
-## Gesture Controls (Both Apps)
-
-| Gesture | When Idle | During Active Voice Session |
+| 对比项 | **Gemini Desk（强烈推荐）** | **Muse Desk（进阶专属）** |
 | :--- | :--- | :--- |
-| **Single Tap** | Wake up & start real-time voice session (or BLE pairing if Muse is unpaired) | Instant manual barge-in when AI is speaking |
-| **Double Tap** | Trigger `^ ^` happy pet reaction | End session cleanly & return to idle blinking |
-| **Long Press / Top-Right `⚙`** | Open Settings (API Key / Muse Pairing / Silence Timeout / Voice / Subtitles / Dim) | Open Settings or end session |
+| **适合谁？** | **99% 的普通用户 / 零基础新手直接装这个！** | 已经拥有 **Meta Muse 官方 App 账号与 SDK Token** 的极客玩家 |
+| **怎么接入 AI？** | 只需一个免费的 Google AI Studio Gemini API Key，3 分钟搞定 | 通过蓝牙 BLE 一次性配对后，走 Wi-Fi 连入 Meta Muse 云端（24 kHz 语音） |
+| **核心能力** | 双脑架构（低延迟 `gemini-live-1` 语音 + 外挂深脑推理模型 `ask_deep_brain`）、Google 实时联网搜索、网页正文阅读、跨会话本地长期记忆、可选 HomeLab/n8n Webhook | 完整 Kotlin 移植 Meta 开源 `muse-gadget-sdk`（BLE v5 P-256 ECDH 配对 + Noise XX 加密通道） |
+| **配色主题** | 赛博青（`#00E5FF`） | 赛博紫绿（`#A78BFA` / `#34D399`） |
+| **安装包文件名** | `GeminiDesk-v1.2.0.apk` | `MuseDesk-v1.1.0.apk` |
+
+> **一句话选择建议**：如果你没有 Meta Muse 官方测试资格，**直接下载并安装 `GeminiDesk-v1.2.0.apk` 就对了！**
 
 ---
 
-## Quick Start
+## 二、下载与安装（不用编译）
 
-### 1. Download Prebuilt APKs
-Grab `GeminiDesk-v1.0.0.apk` and `MuseDesk-v1.0.0.apk` from the **[Releases](https://github.com/sixgod-Code/cyber-desk-ai/releases)** page, or build from source below.
-
-### 2. Setup **Gemini Desk**
-1. Get a free or paid Gemini API Key from [Google AI Studio](https://aistudio.google.com/).
-2. Long-press the screen (or tap `⚙`) → paste API Key → Save.
-3. Tap anywhere on the eyes to talk (supports `gemini-live-1`, default voice `Fola`, Google Search enabled).
-
-### 3. Setup **Muse Desk** (Two Options)
-- **Option A — One-time BLE Pairing (30s, standalone Wi-Fi forever after)**:
-  1. Generate a personal SDK token (`mgst_...`) at `https://gadgets.muse.ai/settings/sdk-tokens` and enter it in Muse Desk Settings.
-  2. Enable Bluetooth on the desk phone and tap the screen to start BLE advertising (`MuseGadget-OPPO`).
-  3. On a **second phone** running the official Muse app: `Settings → Devices → Developer mode → Allow community devices` → pair with `MuseGadget-OPPO`.
-  4. Once provisioned, Bluetooth is no longer needed; Muse Desk connects directly over Wi-Fi via `api.muse.ai` + `Noise_XX_25519_AESGCM_SHA256`.
-- **Option B — Import Linux `musegadget` `config.json`**:
-  - Long-press → **Import Linux `config.json`** and paste your existing paired credentials JSON.
+1. 打开 Releases 页面：**[https://github.com/sixgod-Code/cyber-desk-ai/releases](https://github.com/sixgod-Code/cyber-desk-ai/releases)**
+2. 下载对应的安装包（系统要求 **Android 8.0 / API 26 及以上**）：
+   - 绝大多数用户下载：**`GeminiDesk-v1.2.0.apk`**
+   - Meta Muse 玩家下载：**`MuseDesk-v1.1.0.apk`**
+3. 把 APK 传到闲置旧手机上点击安装（若提示安全拦截，按系统引导开启「允许安装未知来源应用」）。
+4. 首次点击屏幕唤醒语音时，系统会请求**麦克风录音权限**，点击**「仅在使用中允许」**或**「允许」**即可。
 
 ---
 
-## Project Architecture
+## 三、`Gemini Desk` 零基础 3 分钟配置（最推荐）
+
+### 第 1 步：免费申请 Google AI Studio Gemini API Key
+1. 使用浏览器打开 **[Google AI Studio](https://aistudio.google.com/)** 并登录你的 Google 账号。
+2. 点击页面中的 **Get API key** → 点击 **Create API key**，生成一串以 `AIza...` 开头的密钥并复制保存。
+3. **安全提醒**：API Key 相当于你的专属通行证，**切勿发给他人、公开截图或上传到公开代码仓库**。本 App 只把 Key 保存在你手机本地配置中，不会上传到任何第三方服务器。
+
+### 第 2 步：在 App 里填入 API Key 并按需微调
+1. 打开 **Gemini Desk**，手机会自动进入沉浸横屏，纯黑屏幕上会出现一双发光的赛博大眼睛。
+2. **长按屏幕任意位置**，或者点击屏幕右上角半透明的 **`⚙`** 图标，打开「Gemini Desk 双脑智能体设置」。
+3. 在 **Gemini API Key** 输入框中粘贴你的密钥。
+4. 常用选项说明（以下都有合理的默认值，新手可以先保持默认，直接点底部**「保存」**）：
+   - **语音思考深度**：默认 `MEDIUM`（可选 `MINIMAL` / `LOW` / `MEDIUM` / `HIGH`），越深回答越严谨，但首字响应会略多思考 1~2 秒。
+   - **外挂深脑推理模型 (`ask_deep_brain`)**：默认 `gemini-helium`（可选 `gemini-helium` / `gemini-3.5-flash-lite` / `gemini-4-neon` / `gemini-4-carbon`），聊到复杂技术、代码架构或深度对比时，语音层会自动后台调用深脑辅助分析。
+   - **语音模型**：默认 `gemini-live-1`。
+   - **语音音色**：默认 `Fola`（可选 `Fola` / `Kore` / `Puck` / `Aoede` / `Charon` / `Fenrir` / `Sulafat`）。
+   - **静音自动休眠**：可调范围 `10 ~ 120 秒`（`Gemini Desk` 默认 **35 秒**，`Muse Desk` 默认 **25 秒**）。超过设定时间没说话时，App 会自动断开实时语音流并回到待机眨眼状态，**大幅节省免费 API 额度与流量**（想更省额度可以拉到 20~25 秒）。
+   - **外放音量增益**：可调范围 `100% ~ 300%`（默认 **180%**，含响度增强），老旧手机扬声器声音小也能听得清清楚楚。
+   - **人设提示词 (System Prompt)**：内置高智商桌面个人智能体提示词，也可自由修改成你喜欢的角色风格。
+   - **实用开关**：
+     - `显示底部简洁字幕与工具状态`（默认开启，可实时看到语音转写与联网/记忆状态）
+     - `待机时自动降低亮度省电`（开启后待机时屏幕亮度自动降至约 12%，推荐 OLED 屏手机开启）
+     - `启用 Google 实时联网搜索`（默认开启，查天气、新闻、价格、版本都靠它）
+   - **底部两个特色按钮**：
+     - **`查看 / 管理长期记忆`**：你可以对它说「记住我下周三要去体检」「记住我喜欢简洁回答」，AI 会通过 `save_memory` 永久存到手机本地，下次唤醒仍记得；点这里可以随时查看或一键清空。
+     - **`轮播预览全部 14 种表情`**：点击后自动循环演示全部赛博眼睛动画，单击或双击屏幕退出预览。
+   - *（可选进阶）***`HomeLab / n8n Webhook URL` 与 `Bearer Token`**：普通用户留空即可；如果你有家庭服务器、n8n 或 Home Assistant，填入 Webhook 后就能语音触发巡检或自动化动作。
+5. 点击**「保存」**回到大眼睛界面，**单击屏幕任意处**即可开始实时语音对话！
+
+### 第 3 步：联网注意事项
+`Gemini Desk` 会通过 WebSocket 直连 Google 官方接口（`generativelanguage.googleapis.com`）。如果你处于中国大陆网络环境，需要确保这台桌面旧手机本身能够正常访问 Google API（例如路由器旁路由透明代理或手机端网络工具），否则唤醒时会提示连接超时或网络异常。
+
+---
+
+## 四、`Muse Desk` 进阶配置（面向有 Meta Muse 账号的玩家）
+
+`Muse Desk` 支持两种配对方式，任选其一即可：
+
+### 方式 A：一次性 BLE 蓝牙配对（约 30 秒，配对后永久脱离蓝牙直连 Wi-Fi）
+1. 在浏览器打开 `https://gadgets.muse.ai/settings/sdk-tokens`，生成个人 SDK Token（格式为 `mgst_...`）。
+2. 打开 `Muse Desk`，长按屏幕或点击右上角 **`⚙`**，把 Token 粘贴到 **Muse SDK Token** 栏并点击保存。
+3. 打开这台桌面旧手机的**蓝牙**，回到主界面**单击屏幕**（或在设置中点击 **`开启蓝牙广播配对 (MuseGadget-OPPO)`**），授予蓝牙权限后，眼睛会变为紫色蓝牙雷达状态并开始广播设备名 `MuseGadget-OPPO`。
+4. 在你的**另一台主力手机**上打开官方 Muse App：进入 `Settings → Devices → Developer mode → Allow community devices`，搜索并配对 **`MuseGadget-OPPO`**。
+5. 屏幕提示配对成功后，凭证已永久保存在本机；**之后可以关闭蓝牙**，直接连 Wi-Fi 单击屏幕就能唤醒 Muse 语音对话。
+
+### 方式 B：导入已有 Linux `musegadget` 的 `config.json`
+如果你之前已经在 Linux 或树莓派上完成过配对，直接长按屏幕打开设置 → 点击 **`导入 Linux musegadget config.json 凭证`** → 粘贴包含 `access_token` 与 `refresh_token` 的 JSON 文本 → 点击导入即可直接使用。
+
+---
+
+## 五、日常交互手势大全与眼睛表情含义
+
+### 1. 手势操作大全（两款 App 通用）
+
+| 手势操作 | 待机状态下（未连接语音） | 对话进行中（实时语音已连接） |
+| :--- | :--- | :--- |
+| **单击屏幕** | 唤醒 AI 并开始实时语音对话（`Muse Desk` 未配对时为开启/停止蓝牙配对） | AI 正在说话时：**立刻手动打断**并切回倾听；倾听时：重置静音休眠计时 |
+| **双击屏幕** | 触发随机撒娇互动表情（心动爱心 / Wink / 开心） | **立刻结束本次语音会话**，优雅返回待机眨眼（省流量、省额度） |
+| **长按屏幕 / 点右上角 `⚙`** | 打开设置面板 | 打开设置面板（底部可点 `结束对话`） |
+| **直接开口说话** | — | **全双工随时插话打断**：内置硬件回声消除（AEC）+ 降噪，AI 说到一半你直接开口也能打断 |
+| **按住屏幕滑动 / 来回抚摸** | **彩蛋互动**：眼睛会**实时跟随你的手指转动视线**；轻柔来回摩擦屏幕（摸头）会触发害羞腮红、爱心或星光开心表情！ | 同样支持视线跟随与摸头彩蛋 |
+
+### 2. 眼睛情绪与工作状态含义
+
+核心 8 种工作与交互状态（覆盖完整语音与配对生命周期）：
+
+| 状态标识 | 视觉表现 | 含义与触发场景 |
+| :--- | :--- | :--- |
+| **`IDLE`** | 柔和呼吸光 + 随机自然眨眼与微扫视 | 日常待机状态（省电、不消耗 API 额度） |
+| **`WAKING`** | 瞳孔微亮激灵 + 霓虹涟漪扩散 | 刚点击屏幕，正在建立云端语音连接 |
+| **`LISTENING`** | 专注大眼 + 底部随人声跳动的麦克风声纹 | 已连上云端，正在认真听你说话 |
+| **`THINKING`** | 歪头思考 + 全息扫描动效 | 正在深度思考、联网搜索、调用深脑或读写记忆 |
+| **`SPEAKING`** | 生动微笑眼神 + 7 段音频能量律动条 | AI 正在实时语音回复 |
+| **`HAPPY`** | 弯弯笑眼 `^ ^` + 发光腮红与星光粒子 | 双击逗它、摸头彩蛋、保存记忆成功或聊到开心话题 |
+| **`PAIRING`** | 旋转蓝牙雷达波纹 | `Muse Desk` 专属，正在广播 `MuseGadget-OPPO` 等待蓝牙配对 |
+| **`ERROR`** | 委屈八字眼（橙红色警示） | 网络断开、未授麦克风/蓝牙权限或 API Key 异常（看底部提示文字） |
+
+> **v1.2.0 彩蛋扩展（共 14 种完整表情）**：除上述 8 种核心状态外，对话关键词与待机自主小动作还会自动触发 **`LOVE`**（宠溺双爱心）、**`SURPRISED`**（打断瞬间惊讶）、**`CURIOUS`**（歪头好奇大小眼）、**`WINK`**（俏皮单眼放电）、**`CONFUSED`**（没听清疑惑歪眼）和 **`SLEEPY`**（久置困倦打盹冒 `zZ` 气泡）。你可以在设置中点击 **`轮播预览全部 14 种表情`** 一次看个够！
+
+---
+
+## 六、闲置手机 7×24 桌面摆放最佳实践
+
+想让旧手机当桌面机器人稳稳挂机一整年，强烈建议按这 4 条配置：
+
+1. **屏幕选型与防烧屏**：
+   - 优先使用 **IPS LCD 屏幕**的旧安卓手机，7×24 小时常亮几乎不用担心烧屏。
+   - 如果手头是 **OLED / AMOLED 屏**，纯黑背景本身已省去大部分像素发光，同时建议在 App 设置里勾选 **`待机时自动降低亮度省电`**（待机自动降至约 12% 亮度），显著延缓老化。
+2. **电池保护（预防鼓包）**：
+   - 若旧手机系统支持**「旁路供电」**或**「充电上限保护（如限充 80%）」**，务必在系统电池设置中打开。
+   - 不支持充电限额的老手机，建议配一个十几块钱的**定时智能插座**（例如每天定时供电 2 小时、断电 4 小时循环），避免锂电池常年 100% 满电高温浮充导致鼓包。
+3. **关闭系统省电杀后台 / Doze 限制**：
+   - 本 App 已内置沉浸全屏与屏幕常亮（`FLAG_KEEP_SCREEN_ON`），只要不手动锁屏就不会灭屏。
+   - 请在手机「系统设置 → 电池 / 应用管理」中，把 `Gemini Desk`（或 `Muse Desk`）的电池优化设为**「不限制 / 无限制」**，关闭系统的「锁屏清理」与「休眠时断开 Wi-Fi」，确保 7×24 随时一点就通。
+4. **桌面摆放小贴士**：
+   - 配一个极简横屏桌面支架（斜角约 60°~70° 观感最像 Vector/EMO 机器人），注意不要挡住手机底部的**麦克风小孔**和**外放扬声器**。
+
+---
+
+## 七、常见报错与排查 FAQ
+
+### Q1：点击屏幕后报「连接异常」/ 一直连不上网？
+- 检查手机 Wi-Fi 是否在线，路由器是否拦截了外网连接。
+- **`Gemini Desk` 用户**：确认这台手机能正常访问 `generativelanguage.googleapis.com`（国内直连会超时，需要先配置好可用网络环境）。
+- 如果底部提示 **`HTTP 400 / 401 / 403`**：通常是 API Key 粘贴不完整、前后多了空格，或者 Key 已失效，请重新从 Google AI Studio 复制粘贴并点击保存。
+
+### Q2：眼睛在说话动效也在跳，但听不到声音 / 声音很小？
+1. 先按手机侧边音量键，把**媒体音量**调大（本 App 已将音量键默认绑定到媒体音量 `STREAM_MUSIC`）。
+2. 如果旧手机自带喇叭偏小，打开右上角 **`⚙`** 设置，把 **`外放音量增益`** 滑动条往右拉高（默认 `180%`，最高支持 `300%`）。
+3. 检查手机是否意外自动连上了蓝牙耳机或音箱，导致声音从别处播放。
+
+### Q3：提示「需要麦克风权限才能语音对话」？
+此前可能误点了拒绝权限。请前往手机：**系统设置 → 应用管理 → Gemini Desk（或 Muse Desk）→ 权限 → 麦克风**，改为**「仅在使用中允许」**，再返回 App 单击屏幕即可。
+
+### Q4：提示配额超限（`HTTP 429` / Quota exceeded）怎么办？
+Google AI Studio 免费层级有每分钟 / 每日请求次数与音频时长限制：
+- 遇到限流后稍等几分钟再唤醒，或在 Google AI Studio 查看当前账单/配额状态。
+- 平时建议将 **`静音自动休眠`** 设短一些（如 `20 ~ 30 秒`），聊完天养成**双击屏幕主动结束对话**的习惯，可以大幅延长免费额度使用时间。
+
+### Q5：放桌上过了一会儿息屏或断连了？
+App 在前台运行时会自动持有屏幕常亮标记；如果依然息屏，请排查：
+- 是否误按了电源键锁屏，或开启了系统的「省电模式 / 超级省电」。
+- 部分国产定制 ROM 带有「夜间自动清理后台」或「定时休眠」，请在系统管家/电池设置中将本 App 加入白名单。
+
+### Q6：`Muse Desk` 提示「此设备不支持 BLE 外设广播」或另一台手机搜不到 `MuseGadget-OPPO`？
+- 请先确认桌面旧手机已开启**蓝牙**，且已授予「附近设备 / 蓝牙 / 定位」权限。
+- 确认主力手机上的官方 Muse App 已开启 `Settings → Devices → Developer mode → Allow community devices`。
+- 极少数老旧手机蓝牙芯片本身不支持 BLE 外设（Peripheral）广播，这种情况请直接使用**方式 B**：在电脑或 Linux 端配对后，将 `config.json` 复制粘贴进 `Muse Desk` 导入即可。
+
+---
+
+## 八、项目架构与从源码编译（自学 / 开发者参考）
 
 ```text
 desk-ai-apps/
-├── cyber-ui/        # Shared 60fps CyberEyesView, DuplexAudioEngine, DeskKioskHelper
-├── gemini-desk/     # Standalone Gemini Live Android app (BidiGenerateContent v1beta)
-└── muse-desk/       # Standalone Muse Gadget Android app (BLE v5 + Noise XX + 24kHz Voice)
+├── cyber-ui/        # 共享 60fps 发光大眼睛引擎 (CyberEyesView)、全双工音频 (DuplexAudioEngine)、沉浸常亮 (DeskKioskHelper)
+├── gemini-desk/     # Gemini Desk 独立安卓 App（BidiGenerateContent v1beta + 双脑工具 + 本地长期记忆）
+└── muse-desk/       # Muse Desk 独立安卓 App（BLE v5 GATT 配对 + Noise XX 加密 + 24kHz 语音）
 ```
 
-## Build from Source
-
-Requires JDK 17, Android SDK (`compileSdk 35`, `minSdk 26`), and Gradle 8.10+.
+环境要求：**JDK 17**、**Android SDK（`compileSdk 35`，`minSdk 26`）**、**Gradle 8.10+**。
 
 ```bash
+# 配置环境变量（按实际安装路径替换）
 export JAVA_HOME=/path/to/jdk17
 export ANDROID_HOME=/path/to/android-sdk
+
+# 同时编译两个 App 的 Debug 安装包
 gradle :gemini-desk:assembleDebug :muse-desk:assembleDebug
 ```
 
-## License
+---
 
-Apache License 2.0 — see [LICENSE](LICENSE).
+## 开源协议
+
+本项目基于 **Apache License 2.0** 开源，详见 [LICENSE](LICENSE)。
